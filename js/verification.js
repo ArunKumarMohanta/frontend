@@ -13,27 +13,56 @@ async function startVerification() {
   const base64Image = await convertToBase64(file);
 
   verStatus.textContent = "🔄 Extracting pointer...";
-  
+
   // Simulate pointer extraction
   setTimeout(async () => {
     const simulatedPointer = "LqXhXso";
     verStatus.textContent = `✅ Tracker ID extracted: ${simulatedPointer}`;
 
+    // Show the section early so cold-start / retry / error messages are visible
     aiAnalysis.textContent = "🔍 Analyzing image with AI...";
-    try {
-      const response = await fetch('https://server-eocz.onrender.com/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64: base64Image })
-      });
-      const data = await response.json();
-      aiAnalysis.innerHTML = `<strong>AI Analysis:</strong><br>${data.analysis ? data.analysis.replace(/\n/g, '<br>') : "No analysis available"}`;
-      creatorDetails.classList.remove("hidden");
-    } catch (error) {
-      aiAnalysis.textContent = "❌ Failed to get AI analysis.";
-      console.error("AI Analysis Error:", error);
-    }
+    creatorDetails.classList.remove("hidden");
+    await analyzeWithRetry(base64Image, aiAnalysis, creatorDetails);
   }, 2000);
+}
+
+async function analyzeWithRetry(base64Image, aiAnalysis, creatorDetails, attempt = 1) {
+  const wakeTimer = setTimeout(() => {
+    aiAnalysis.textContent =
+      "⏳ Waking Render free-tier backend (~30–60s cold start)... please wait.";
+  }, 6000);
+
+  try {
+    const response = await fetch("https://server-eocz.onrender.com/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64: base64Image }),
+    });
+    clearTimeout(wakeTimer);
+
+    const data = await response.json();
+    aiAnalysis.innerHTML = `<strong>AI Analysis:</strong><br>${
+      data.analysis ? data.analysis.replace(/\n/g, "<br>") : "No analysis available"
+    }`;
+    creatorDetails.classList.remove("hidden");
+  } catch (error) {
+    clearTimeout(wakeTimer);
+    console.error("AI Analysis Error:", error);
+
+    if (attempt < 2) {
+      aiAnalysis.textContent =
+        "🔄 Backend cold start / timeout. Retrying AI analysis once...";
+      creatorDetails.classList.remove("hidden");
+      setTimeout(
+        () => analyzeWithRetry(base64Image, aiAnalysis, creatorDetails, attempt + 1),
+        3000
+      );
+    } else {
+      aiAnalysis.textContent =
+        "❌ AI analysis timed out. Render free-tier may still be booting—wait 30s and try again.";
+      creatorDetails.classList.remove("hidden");
+    }
+  }
 }
 
 // Convert uploaded file to Base64
@@ -42,7 +71,7 @@ function convertToBase64(file) {
     const reader = new FileReader();
     reader.readAsDataURL(file);
     reader.onload = () => {
-      const base64String = reader.result.split(',')[1];
+      const base64String = reader.result.split(",")[1];
       resolve(base64String);
     };
     reader.onerror = reject;
