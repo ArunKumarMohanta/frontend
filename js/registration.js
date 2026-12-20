@@ -25,35 +25,47 @@ function processRegistrationPayment() {
   }, 2000);
 }
 
-function startRegistrationProcess(file, uploaderName) {
+async function startRegistrationProcess(file, uploaderName, attempt = 1) {
   const regStatus = document.getElementById("regStatus");
   const downloadSection = document.getElementById("downloadSection");
   const downloadLink = document.getElementById("downloadLink");
 
-  // Prepare FormData to send the image and uploader's name
   const formData = new FormData();
-  formData.append('file', file);
-  formData.append('uploaderName', uploaderName);
+  formData.append("file", file);
+  formData.append("uploaderName", uploaderName);
 
-  // Send the image file and uploader details to the backend
-  fetch('https://server-eocz.onrender.com/upload', {
-    method: 'POST',
-    body: formData
-  })
-  .then(response => response.json())
-  .then(data => {
-    if (data.success) {
-      regStatus.innerHTML = "✅ Registration complete!";  // Show tick mark and completion message
-      // Simulate download link generation
-      downloadLink.href = data.downloadLink;  // Use Cloudinary link
-      downloadLink.textContent = "Download Image"; 
+  const wakeTimer = setTimeout(() => {
+    regStatus.textContent =
+      "⏳ Render free-tier server is waking up (cold start, ~30–60s)... please keep this tab open.";
+  }, 6000);
+
+  try {
+    const response = await fetch("https://server-eocz.onrender.com/upload", {
+      method: "POST",
+      body: formData,
+    });
+    clearTimeout(wakeTimer);
+
+    const data = await response.json();
+    if (response.ok && data.success) {
+      regStatus.innerHTML = "✅ Registration complete!";
+      downloadLink.href = data.downloadLink;
+      downloadLink.textContent = "Download Image";
       downloadSection.classList.remove("hidden");
     } else {
-      regStatus.textContent = "❌ Registration failed!";
+      regStatus.textContent = "❌ Registration failed! Please retry once the server wakes.";
     }
-  })
-  .catch(error => {
-    regStatus.textContent = "❌ Registration failed!";
+  } catch (error) {
+    clearTimeout(wakeTimer);
     console.error("Error during registration:", error);
-  });
+
+    if (attempt < 2) {
+      regStatus.textContent =
+        "🔄 Server may have been asleep. Retrying upload once...";
+      setTimeout(() => startRegistrationProcess(file, uploaderName, attempt + 1), 3000);
+    } else {
+      regStatus.textContent =
+        "❌ Request timed out or failed. Wait ~30s and click Pay again to retry.";
+    }
+  }
 }
